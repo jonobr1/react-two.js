@@ -1,6 +1,6 @@
 # Two.js Property Matrix & Declarative Coverage
 
-This document outlines the declarative prop coverage for `react-two.js` components against **Two.js v0.8.24**.
+This document outlines the declarative prop coverage for `react-two.js` components against **Two.js v0.8.25**.
 
 ## Overview
 
