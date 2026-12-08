@@ -113,6 +113,43 @@ for (const Gradient of [LinearGradient, RadialGradient]) {
       expect(replacementListener).toHaveBeenCalledOnce();
     });
 
+    it.each(['retires', 'updates'] as const)('transfers a borrowed stop when its original gradient %s', async (sourceAction) => {
+      const source = createRef<Two.LinearGradient & Two.RadialGradient>();
+      const target = createRef<Two.LinearGradient & Two.RadialGradient>();
+      const borrowed = new Two.Stop(0, 'red');
+      const stops = [borrowed];
+      let two!: Two;
+      function Probe() { two = useTwo().two!; return null; }
+      const draw = (transferred: boolean) => <Canvas type="svg">
+        {transferred && <Gradient key="target" id="target" ref={target} stops={stops}>
+          {fill => <Circle fill={fill} radius={10} />}
+        </Gradient>}
+        {(!transferred || sourceAction === 'updates') && (
+          <Gradient key="source" id="source" ref={source} stops={transferred ? [] : stops}>
+            {fill => <Circle fill={fill} radius={10} />}
+          </Gradient>
+        )}
+        <Probe key="probe" />
+      </Canvas>;
+      const view = render(draw(false));
+      const original = source.current!;
+      two.update();
+      expect(two.renderer.domElement.querySelector('#source stop')?.getAttribute('stop-color')).toBe('red');
+
+      view.rerender(draw(true));
+      two.update();
+      const element = two.renderer.domElement.querySelector('#target stop');
+      expect(element?.getAttribute('stop-color')).toBe('red');
+
+      await settle();
+      expect(original.stops).toHaveLength(0);
+      expect(borrowed.parent === target.current).toBe(true);
+      expect(borrowed.renderer.elem).toBe(element);
+      borrowed.color = 'blue';
+      two.update();
+      expect(element?.getAttribute('stop-color')).toBe('blue');
+    });
+
     it('preserves imperative stops when no declarative stops are present', async () => {
       const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
       const stop = new Two.Stop(0, 'red');
@@ -139,6 +176,40 @@ for (const Gradient of [LinearGradient, RadialGradient]) {
     });
   });
 }
+
+it.each([
+  ['Canvas', 'linear-gradient', Two.CanvasRenderer.Utils, LinearGradient],
+  ['Canvas', 'radial-gradient', Two.CanvasRenderer.Utils, RadialGradient],
+  ['WebGL', 'linear-gradient', Two.WebGLRenderer.Utils, LinearGradient],
+  ['WebGL', 'radial-gradient', Two.WebGLRenderer.Utils, RadialGradient],
+] as const)('%s %s keeps stop reads and writes intact in change callbacks', (_renderer, type, renderer, Gradient) => {
+  const gradientRef = createRef<Two.LinearGradient & Two.RadialGradient>();
+  const stopRef = createRef<Two.Stop>();
+  render(<Gradient ref={gradientRef} units="userSpaceOnUse"><Stop ref={stopRef} color="red" opacity={0.25} /></Gradient>);
+  const gradient = gradientRef.current!;
+  const stop = stopRef.current!;
+  const onChange = vi.fn(() => {
+    const originalColor = stop.color;
+    stop.color = 'blue';
+    return originalColor;
+  });
+  gradient.bind('change', onChange);
+  const addColorStop = vi.fn();
+  const effect = { addColorStop };
+  const context = {
+    canvas: { getContext: vi.fn(() => ({})) },
+    createLinearGradient: () => effect,
+    createRadialGradient: () => effect,
+  };
+
+  renderer[type].render.call(gradient, context, {});
+
+  expect(onChange).toHaveReturnedWith('red');
+  expect(stop.color).toBe('blue');
+  expect(addColorStop).toHaveBeenCalledWith(0, 'color-mix(in srgb, blue 25%, transparent)');
+  expect(gradient.renderer.effect).toBe(effect);
+  expect(effect.addColorStop).toBe(addColorStop);
+});
 
 it('retains shared stops after owner unmount and disposes after last consumer releases', async () => {
   let gradient!: Two.LinearGradient;

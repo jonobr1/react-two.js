@@ -1,8 +1,13 @@
+import type { Gradient } from 'two.js/src/effects/gradient';
 import type { LinearGradient } from 'two.js/src/effects/linear-gradient';
 import type { RadialGradient } from 'two.js/src/effects/radial-gradient';
+import type { Stop } from 'two.js/src/effects/stop';
 import { enableRasterStopOpacity } from './gradientRasterOpacity';
 
 export type GradientResource = LinearGradient | RadialGradient;
+
+// Two.js sets this link at runtime when binding a stop to its collection.
+type AttachedStop = Stop & { parent?: Gradient };
 
 type PaintConsumer = {
   fill?: unknown;
@@ -34,6 +39,27 @@ function usedPaints() {
   return paints;
 }
 
+export function replaceGradientStops(gradient: GradientResource, next: Stop[]) {
+  const stops = gradient.stops as AttachedStop[] | undefined;
+  if (!stops) {
+    gradient.stops = next;
+    return;
+  }
+
+  // The Two.js remove event unbinds this gradient's stop listener, but also
+  // clears stop.parent even if a different gradient already attached the stop.
+  let transferred: Map<AttachedStop, Gradient> | undefined;
+  for (const stop of stops) {
+    if (stop.parent && stop.parent !== gradient) {
+      (transferred ??= new Map()).set(stop, stop.parent);
+    }
+  }
+  stops.splice(0, stops.length, ...next);
+  transferred?.forEach((parent, stop) => {
+    if (!stop.parent || stop.parent === gradient) stop.parent = parent;
+  });
+}
+
 export function collectGradients() {
   if (scheduled || retired.size === 0) return;
   scheduled = true;
@@ -44,8 +70,14 @@ export function collectGradients() {
     for (const gradient of retired) {
       if (used.has(gradient)) continue;
       retired.delete(gradient);
+      const stops = gradient.stops as AttachedStop[] | undefined;
+      // Dispose only the stop renderer state still owned by this gradient.
+      // A transferred stop can already have a live SVG node in its new gradient.
+      const ownedStops = stops && [...stops].filter(stop => !stop.parent || stop.parent === gradient);
+      if (stops && ownedStops && ownedStops.length !== stops.length) {
+        replaceGradientStops(gradient, ownedStops);
+      }
       gradient.dispose();
-      const stops = gradient.stops;
       stops?.splice(0, stops.length);
     }
   });

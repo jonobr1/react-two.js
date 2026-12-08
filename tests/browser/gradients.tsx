@@ -82,6 +82,20 @@ async function run() {
         const combined = sample();
         assert(Math.abs(combined[3] - 64) <= 2, `${type}/${kind}: combined alpha pixel ${combined}`);
         assert(gradient.stops[0].color === 'rgba(0, 0, 255, 0.5)', `${type}/${kind}: original stop color`);
+
+        let callbackColor: string | undefined;
+        const updateColors = () => {
+          callbackColor = gradient.stops[0].color;
+          gradient.stops.forEach(stop => { stop.color = 'lime'; });
+        };
+        gradient.bind('change', updateColors);
+        gradient.stops.forEach(stop => { stop.opacity = 0.25; });
+        two.update();
+        gradient.unbind('change', updateColors);
+        assert(callbackColor === colorsWithAlpha.blue, `${type}/${kind}: callback read ${callbackColor}`);
+        assert(gradient.stops.every(stop => stop.color === 'lime'), `${type}/${kind}: callback writes persist`);
+        const changed = sample();
+        assert(changed[1] > 245 && Math.abs(changed[3] - 64) <= 2, `${type}/${kind}: callback colors and opacity ${changed}`);
       }
       flushSync(() => root.unmount());
       await Promise.resolve();
@@ -89,7 +103,8 @@ async function run() {
       assert(!gradient.renderer.effect, `${type}/${kind}: raster effect released`);
       assert(!element.querySelector('linearGradient, radialGradient'), `${type}/${kind}: definitions removed`);
       container.remove();
-      messages.push(`PASS ${type}/${kind}: fill binding, real rendered colors and opacity, keyed updates, cleanup`);
+      const callbackCheck = type === 'svg' ? '' : ', color writes in callbacks';
+      messages.push(`PASS ${type}/${kind}: fill binding, rendered colors and opacity, keyed updates${callbackCheck}, cleanup`);
       output.textContent = messages.join('\n');
     }
   }

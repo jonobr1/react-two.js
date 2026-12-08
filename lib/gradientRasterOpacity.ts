@@ -1,9 +1,11 @@
 import Two from 'two.js';
 import type { GradientResource } from './gradientResources';
 
-type RasterStop = { _color: string; opacity: number };
+type RasterGradientContext = Pick<
+  CanvasRenderingContext2D, 'canvas' | 'createLinearGradient' | 'createRadialGradient'
+>;
 type GradientRenderer = {
-  render(this: GradientResource, context: CanvasRenderingContext2D, parent: unknown): unknown;
+  render(this: GradientResource, context: RasterGradientContext, parent: unknown): unknown;
 };
 
 const gradients = new WeakSet<GradientResource>();
@@ -21,20 +23,40 @@ export function enableRasterStopOpacity(gradient: GradientResource) {
       effect.render = function (context, parent) {
         if (!gradients.has(this)) return render.call(this, context, parent);
 
-        // Two.js 0.8.26 reads _color alone when populating CanvasGradient.
-        // Compose opacity with any alpha already in the CSS color for this
-        // raster render. SVG continues to use the original color and opacity.
-        let originalColors: Map<RasterStop, string> | undefined;
+        let restoreAddColorStop: (() => void) | undefined;
+        const applyOpacity = (rasterGradient: CanvasGradient) => {
+          const stops = this.stops;
+          if (!stops.some(stop => stop.opacity < 1)) return rasterGradient;
+
+          // Two.js adds its stops in collection order. Apply opacity at this
+          // boundary, after the gradient has fired its Two.js change event.
+          const addColorStop = rasterGradient.addColorStop;
+          const descriptor = Object.getOwnPropertyDescriptor(rasterGradient, 'addColorStop');
+          restoreAddColorStop = () => {
+            if (descriptor) Object.defineProperty(rasterGradient, 'addColorStop', descriptor);
+            else Reflect.deleteProperty(rasterGradient, 'addColorStop');
+            restoreAddColorStop = undefined;
+          };
+          let index = 0;
+          rasterGradient.addColorStop = (offset, color) => {
+            const opacity = stops[index++].opacity;
+            if (index === stops.length) restoreAddColorStop?.();
+            const composed = opacity < 1
+              ? `color-mix(in srgb, ${color} ${Math.max(0, opacity) * 100}%, transparent)`
+              : color;
+            addColorStop.call(rasterGradient, offset, composed);
+          };
+          return rasterGradient;
+        };
+
         try {
-          for (const stop of (this.stops ?? []) as unknown as RasterStop[]) {
-            if (!(stop.opacity < 1) || originalColors?.has(stop)) continue;
-            const color = stop._color;
-            (originalColors ??= new Map()).set(stop, color);
-            stop._color = `color-mix(in srgb, ${color} ${Math.max(0, stop.opacity) * 100}%, transparent)`;
-          }
-          return render.call(this, context, parent);
+          return render.call(this, {
+            canvas: context.canvas,
+            createLinearGradient: (...args) => applyOpacity(context.createLinearGradient(...args)),
+            createRadialGradient: (...args) => applyOpacity(context.createRadialGradient(...args)),
+          }, parent);
         } finally {
-          originalColors?.forEach((color, stop) => { stop._color = color; });
+          restoreAddColorStop?.();
         }
       };
     }

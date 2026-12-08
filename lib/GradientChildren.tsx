@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo } from 'react';
 import { GradientContext, type GradientScope } from './GradientContext';
-import { ownGradient, type GradientResource } from './gradientResources';
+import { ownGradient, replaceGradientStops, type GradientResource } from './gradientResources';
 
 export type GradientChildNodes<T> = React.ReactNode | ((gradient: T) => React.ReactNode);
 
@@ -34,9 +34,7 @@ export function GradientChildren<T extends GradientResource>({ gradient, childre
         const next = [...(baseStops.current ?? []), ...ordered];
         const current = gradient.stops;
         if (current && next.length === current.length && next.every((stop, i) => stop === current[i])) return;
-        // Two.js unbinds individual stops through the collection's remove event.
-        if (current) current.splice(0, current.length, ...next);
-        else gradient.stops = next;
+        replaceGradientStops(gradient, next);
         // The SVG renderer only reattaches stops when the child count changes.
         gradient.renderer.elem?.replaceChildren();
       },
