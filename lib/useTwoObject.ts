@@ -1,4 +1,5 @@
 import { collectGradients, trackGradientConsumer } from './gradientResources';
+import { childrenWithSlots, useSceneChildOrder } from './childOrder';
 import React, {
   useCallback,
   useContext,
@@ -29,7 +30,6 @@ import {
 import {
   captureDefaultProps,
   diffProps,
-  reconcileSceneOrder,
   TWO_DEFAULT_PROPS,
 } from './reconciliation';
 
@@ -167,7 +167,7 @@ export function useTwoObject<
 
   // Listen to ChildSlotContext to guarantee re-render when sibling order changes,
   // even if this component was wrapped in React.memo
-  useContext(ChildSlotContext);
+  const slot = useContext(ChildSlotContext);
 
   const isSceneObject = config.isSceneObject !== false;
   const constructionProps = config.constructionProps ?? [];
@@ -428,7 +428,7 @@ export function useTwoObject<
     if (!isSceneObject || !parent) return;
 
     if (registerChildOrder) {
-      registerChildOrder(instance as unknown as Shape | Group);
+      registerChildOrder(instance as unknown as Shape | Group, slot);
     }
   });
 
@@ -477,7 +477,6 @@ export function useTwoGroup<P extends Record<string, unknown>>(
   const { two, width, height, registerEventShape, unregisterEventShape, hitTestPoint } =
     useTwo();
 
-  const childrenOrderRef = useRef<Array<Shape | Group>>([]);
   const attachedChildrenRef = useRef<Set<Shape | Group>>(new Set());
 
   // Attach a child to this group
@@ -490,11 +489,6 @@ export function useTwoGroup<P extends Record<string, unknown>>(
   const detachChild = useCallback((child: Shape | Group) => {
     attachedChildrenRef.current.delete(child);
     groupRef.current?.remove(child);
-  }, []);
-
-  // Register child order during commit
-  const registerChildOrder = useCallback((child: Shape | Group) => {
-    childrenOrderRef.current.push(child);
   }, []);
 
   const groupRef = useRef<Group | null>(null);
@@ -510,21 +504,12 @@ export function useTwoGroup<P extends Record<string, unknown>>(
 
   groupRef.current = instance;
 
-  // Reconcile children order after all child layout effects run
-  useLayoutEffect(() => {
-    if (childrenOrderRef.current.length > 0) {
-      reconcileSceneOrder(instance, childrenOrderRef.current);
-      childrenOrderRef.current = [];
-    }
-  });
+  const { registerChildOrder, syncChildOrder } = useSceneChildOrder(instance);
 
   // Clean up all attached children on unmount
   useEffect(() => {
     const attached = attachedChildrenRef.current;
-    return () => {
-      attached.clear();
-      childrenOrderRef.current = [];
-    };
+    return () => { attached.clear(); };
   }, []);
 
   const coreValue = useMemo(
@@ -543,8 +528,9 @@ export function useTwoGroup<P extends Record<string, unknown>>(
       attachChild,
       detachChild,
       registerChildOrder,
+      syncChildOrder,
     }),
-    [instance, attachChild, detachChild, registerChildOrder]
+    [instance, attachChild, detachChild, registerChildOrder, syncChildOrder]
   );
 
   const sizeValue = useMemo(
@@ -555,16 +541,7 @@ export function useTwoGroup<P extends Record<string, unknown>>(
     [width, height]
   );
 
-  const renderChildren = useCallback(() => {
-    return React.Children.map(props.children, (child, index) => {
-      if (!React.isValidElement(child)) return child;
-      return React.createElement(
-        ChildSlotContext.Provider,
-        { value: index, key: child.key ?? index },
-        child
-      );
-    });
-  }, [props.children]);
+  const renderChildren = useCallback(() => childrenWithSlots(props.children), [props.children]);
 
   return {
     instance,

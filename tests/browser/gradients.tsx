@@ -1,4 +1,4 @@
-import { createRef } from 'react';
+import { createRef, memo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import Two from 'two.js';
@@ -13,6 +13,11 @@ function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 const tick = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+// eslint-disable-next-line react-refresh/only-export-components
+const Overlap = memo(function Overlap({ color }: { color: string }) {
+  return <Rectangle id={`overlap-${color}`} x={80} y={88} width={18} height={18} fill={color} stroke="none" />;
+});
 
 async function run() {
   for (const type of ['svg', 'canvas', 'webgl'] as const) {
@@ -37,6 +42,7 @@ async function run() {
               />
             ))}
             <Rectangle ref={rect} x={50} y={50} width={100} height={100} fill={gradient} stroke="none" />
+            <>{(reverse ? ['blue', 'red'] : ['red', 'blue']).map(color => <Overlap key={color} color={color} />)}</>
           </>}
         </Gradient><Probe />
       </Canvas>;
@@ -48,11 +54,11 @@ async function run() {
       assert(gradient.stops.length === 2 && rect.current!.fill === gradient, `${type}/${kind}: binding`);
       const element = two.renderer.domElement;
       // Sample a real renderer, including GPU output through a 2D copy.
-      const sample = () => {
+      const sample = (x = kind === 'linear' ? 10 : 50, y = 50) => {
         const copy = document.createElement('canvas'); copy.width = copy.height = 100;
         const ctx = copy.getContext('2d')!;
         ctx.drawImage(element as HTMLCanvasElement, 0, 0);
-        return ctx.getImageData(kind === 'linear' ? 10 : 50, 50, 1, 1).data;
+        return ctx.getImageData(x, y, 1, 1).data;
       };
       if (type === 'svg') {
         const stops = element.querySelectorAll('stop');
@@ -61,8 +67,21 @@ async function run() {
         const pixel = sample();
         assert(pixel[0] > pixel[2] + 100 && pixel[3] > 200, `${type}/${kind}: red pixel ${pixel}`);
       }
+      function checkTopmost(color: 'red' | 'blue') {
+        if (type === 'svg') {
+          const shapes = element.querySelectorAll('[id^="overlap-"]');
+          assert(shapes[shapes.length - 1]?.id === `overlap-${color}`, `${type}/${kind}: expected topmost ${color}`);
+        } else {
+          const pixel = sample(80, 88);
+          assert(pixel[color === 'red' ? 0 : 2] > 245
+            && pixel[color === 'red' ? 2 : 0] < 10
+            && pixel[3] > 245, `${type}/${kind}: expected topmost ${color}, got ${pixel}`);
+        }
+      }
+      checkTopmost('blue');
       flushSync(() => root.render(draw(true)));
       two.update();
+      checkTopmost('red');
       assert(ref.current === gradient && gradient.stops[0].color === 'blue', `${type}/${kind}: keyed reorder`);
       if (type !== 'svg') {
         const pixel = sample();

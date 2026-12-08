@@ -1,4 +1,6 @@
-import React, { useLayoutEffect, useMemo } from 'react';
+import React, { useContext, useLayoutEffect, useMemo } from 'react';
+import { ChildSlotContext, TwoParentContext } from './Context';
+import { childrenWithSlots } from './childOrder';
 import { GradientContext, type GradientScope } from './GradientContext';
 import { ownGradient, replaceGradientStops, type GradientResource } from './gradientResources';
 
@@ -9,6 +11,8 @@ export function GradientChildren<T extends GradientResource>({ gradient, childre
   children?: GradientChildNodes<T>;
   stops?: T['stops'];
 }) {
+  const slot = useContext(ChildSlotContext);
+  const { syncChildOrder } = useContext(TwoParentContext);
   const baseStops = React.useRef(stops);
   const boundary = React.useRef<HTMLTemplateElement>(null);
   const scope = useMemo<GradientScope>(() => {
@@ -57,9 +61,10 @@ export function GradientChildren<T extends GradientResource>({ gradient, childre
   useLayoutEffect(() => {
     baseStops.current = stops;
     scope.sync();
+    syncChildOrder?.();
   });
   return <GradientContext.Provider value={scope}>
     <template ref={boundary} />
-    {typeof children === 'function' ? children(gradient) : children}
+    {childrenWithSlots(typeof children === 'function' ? children(gradient) : children, slot)}
   </GradientContext.Provider>;
 }

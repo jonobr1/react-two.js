@@ -64,6 +64,63 @@ for (const Gradient of [LinearGradient, RadialGradient]) {
       expect(ref.current!.stops.map(s => s.color)).toEqual(['blue', 'yellow']);
     });
 
+    it.each(['Canvas', 'Group'] as const)('reorders memoized shapes inside a gradient without moving its %s siblings', (container) => {
+      const group = createRef<Two.Group>();
+      const before = createRef<Two.Circle>();
+      const after = createRef<Two.Circle>();
+      const front = createRef<Two.Circle>();
+      const back = createRef<Two.Circle>();
+      const shapeRefs = { front, back };
+      const Marker = memo(({ id, shapeRef }: { id: string; shapeRef: typeof before }) => (
+        <Circle id={id} ref={shapeRef} radius={10} />
+      ));
+      let reverse!: () => void;
+      let two!: Two;
+      function Probe() { two = useTwo().two!; return null; }
+      function Layers() {
+        const [reversed, setReversed] = useState(false);
+        reverse = () => setReversed(value => !value);
+        const order = reversed ? ['front', 'back'] as const : ['back', 'front'] as const;
+        return <Gradient>{() => <>
+          <Stop color="red" />
+          <React.Fragment key="layers">
+            {order.map(id => <Marker key={id} id={id} shapeRef={shapeRefs[id]} />)}
+          </React.Fragment>
+        </>}</Gradient>;
+      }
+      const draw = (moveLayer = false) => {
+        const first = <Marker key="before" id="before" shapeRef={before} />;
+        const layers = <Layers key="gradient" />;
+        const children = [
+          ...(moveLayer ? [layers, first] : [first, layers]),
+          <Marker key="after" id="after" shapeRef={after} />,
+        ];
+        return <Canvas type="svg">
+          {container === 'Group' ? <Group ref={group}>{children}</Group> : children}
+          <Probe />
+        </Canvas>;
+      };
+
+      const view = render(draw());
+      const parent = group.current ?? two.scene;
+      const first = before.current!;
+      const last = after.current!;
+      const originallyFront = front.current!;
+      const originallyBack = back.current!;
+      expect(Array.from(parent.children)).toEqual([first, originallyBack, originallyFront, last]);
+
+      act(() => reverse());
+      expect(Array.from(parent.children)).toEqual([first, originallyFront, originallyBack, last]);
+      two.update();
+      const renderedOrder = Array.from(two.renderer.domElement.querySelectorAll('path')).map(element => element.id);
+      expect(renderedOrder).toEqual(['before', 'front', 'back', 'after']);
+
+      view.rerender(draw(true));
+      expect(Array.from(parent.children)).toEqual([originallyFront, originallyBack, first, last]);
+      expect(front.current).toBe(originallyFront);
+      expect(back.current).toBe(originallyBack);
+    });
+
     it('handles locally updated children without rerendering the resource', () => {
       const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
       let toggle!: () => void;
