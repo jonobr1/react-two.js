@@ -89,6 +89,20 @@ describe('SVG loading lifecycle', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it('passes an empty array to onLoad when Two.js returns no SVG nodes', () => {
+    const svg = createRef<Two.Group>();
+    const onLoad = vi.fn();
+    vi.spyOn(Two.prototype, 'load').mockImplementation((_source, callback) => {
+      const group = new Two.Group();
+      callback?.(group, undefined);
+      return group;
+    });
+
+    render(<Canvas><SVG ref={svg} content={artwork} onLoad={onLoad} /></Canvas>);
+
+    expect(onLoad).toHaveBeenCalledExactlyOnceWith(svg.current, []);
+  });
+
   it.each(['<svg><g></svg>', '<div>not svg</div>', ''])('reports invalid inline content exactly once: %s', (content) => {
     const onLoad = vi.fn();
     const onError = vi.fn();

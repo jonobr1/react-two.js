@@ -110,7 +110,7 @@ export const SVG = React.forwardRef<Instance, ComponentProps>((props, forwardedR
       if (document.querySelector('parsererror') || document.documentElement.localName !== 'svg') {
         throw new Error('Invalid SVG markup: expected an SVG document');
       }
-      two.load(markup, (loaded: Instance, elements: SVGElement | SVGElement[]) => {
+      two.load(markup, (loaded, elements) => {
         owned = importedResources(loaded);
         if (!active) {
           releaseImportedResources(two, owned);
@@ -130,7 +130,7 @@ export const SVG = React.forwardRef<Instance, ComponentProps>((props, forwardedR
           if (value !== undefined) (svg as unknown as Record<string, unknown>)[key] = value;
         }
         if (!two.playing) two.update();
-        try { callbacks.current.onLoad?.(svg, elements); }
+        try { callbacks.current.onLoad?.(svg, elements ?? []); }
         catch (error) { console.error('[react-two.js] Error in SVG onLoad callback:', error); }
       });
     };
