@@ -7,7 +7,7 @@ This is **react-two.js** - a React wrapper library for Two.js, providing declara
 - **TypeScript** - Primary language with strict typing
 - **React 19+** - Peer dependency for component system
 - **Vite** - Development server and build tool
-- **Two.js** - Core graphics library (peer dependency >=v0.8.24)
+- **Two.js** - Core graphics library (peer dependency pinned to v0.8.26)
 - **ESLint** - Code linting with React-specific rules
 - **Vitest** - Next-generation testing framework with React Testing Library
 
@@ -207,7 +207,7 @@ export const Shape = forwardRef<RefShape, ShapeProps>((props, ref) => {
 
 ### Peer Dependencies
 - Ensure React 19+ is installed
-- Two.js must be >=v0.8.24
+- Two.js must be v0.8.26
 - Check peer dependency warnings during install
 
 ### Animation Performance
