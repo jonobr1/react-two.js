@@ -13,22 +13,32 @@ export function GradientChildren<T extends GradientResource>({ gradient, childre
   const boundary = React.useRef<HTMLTemplateElement>(null);
   const scope = useMemo<GradientScope>(() => {
     const entries = new Map<HTMLElement, T['stops'][number]>();
+    let managed = false;
     const value: GradientScope = {
       gradient, entries, active: true,
       sync: () => {
         if (!value.active) return;
+        const hasDeclarativeStops = baseStops.current !== undefined || entries.size > 0;
+        // Clear the collection once when declarative stops are removed. While
+        // uncontrolled, leave stops assigned through the forwarded ref alone.
+        if (!hasDeclarativeStops && !managed) {
+          // A gradient can be bound to a shape before its first stop arrives.
+          gradient.stops ??= [];
+          return;
+        }
+        managed = hasDeclarativeStops;
         const ordered = [...entries].sort(([a], [b]) =>
           a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
         ).map(([, stop]) => stop);
         // Keep borrowed stops first, followed by JSX stops in document order.
         const next = [...(baseStops.current ?? []), ...ordered];
-        if (!gradient.stops || next.length !== gradient.stops.length || next.some((stop, i) => stop !== gradient.stops[i])) {
-          gradient.stops = next;
-          // Two.js 0.8.24 only reattaches SVG stops when the child count
-          // changes. Invalidate its children for equal-length reorder/replacement.
-          const renderer = (gradient as unknown as { _renderer: { elem?: Element } })._renderer;
-          renderer.elem?.replaceChildren();
-        }
+        const current = gradient.stops;
+        if (current && next.length === current.length && next.every((stop, i) => stop === current[i])) return;
+        // Two.js unbinds individual stops through the collection's remove event.
+        if (current) current.splice(0, current.length, ...next);
+        else gradient.stops = next;
+        // The SVG renderer only reattaches stops when the child count changes.
+        gradient.renderer.elem?.replaceChildren();
       },
     };
     return value;

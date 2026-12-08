@@ -426,11 +426,14 @@ function GradientScene() {
 and `focalY` options. Both gradients forward refs to their Two.js instance.
 `Stop` forwards a `RefStop` and accepts `offset` (default 0), `color` (default
 `#fff`), and `opacity` (default 1); removing a prop restores that default.
+Stop opacity multiplies any alpha already in the stop color.
 
 Existing `stops={[new Two.Stop(0, 'red'), new Two.Stop(1, 'blue')]}` arrays remain
 supported. If combined with JSX stops, array stops come first. Array entries must
 be `Two.Stop` instances; plain objects are not supported. Supplied array stops
 are borrowed: cleanup detaches them without disposing their other listeners.
+For imperative stops, omit both the `stops` prop and JSX stops and assign
+`gradientRef.current.stops` directly.
 
 React owns gradients created by these components. On unmount, their last stop
 values remain usable while another mounted react-two.js shape still uses the

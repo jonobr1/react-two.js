@@ -27,6 +27,28 @@ for (const Gradient of [LinearGradient, RadialGradient]) {
       expect([ref.current!.offset, ref.current!.color, ref.current!.opacity]).toEqual([0, '#fff', 1]);
     });
 
+    it('can render a bound gradient before its first stop mounts', () => {
+      const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
+      let two!: Two;
+      function Probe() { two = useTwo().two!; return null; }
+      const draw = (withStop: boolean) => <Canvas type="svg">
+        <Gradient ref={ref}>{gradient => <>
+          {withStop && <Stop color="red" />}
+          <Circle fill={gradient} radius={10} />
+        </>}</Gradient>
+        <Probe />
+      </Canvas>;
+      const view = render(draw(false));
+      two.update();
+      expect(ref.current!.stops).toHaveLength(0);
+      view.rerender(draw(true));
+      two.update();
+      expect(two.renderer.domElement.querySelector('stop')?.getAttribute('stop-color')).toBe('red');
+      view.rerender(draw(false));
+      two.update();
+      expect(two.renderer.domElement.querySelector('stop')).toBeNull();
+    });
+
     it('reorders keyed memo stops across fragments and removes/adds stops', () => {
       const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
       const Item = memo(({ color }: { color: string }) => <Stop color={color} />);
@@ -58,23 +80,62 @@ for (const Gradient of [LinearGradient, RadialGradient]) {
       expect(ref.current!.stops.map(s => s.color)).toEqual(['red', 'blue']);
     });
 
-    it('preserves borrowed array stops and replaces/removes the array', async () => {
+    it('detaches replaced and retired borrowed stops while keeping their other listeners', async () => {
       const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
       const borrowed = new Two.Stop(0, 'red');
+      const replacement = new Two.Stop(1, 'green');
       const listener = vi.fn();
+      const replacementListener = vi.fn();
+      const unbind = vi.spyOn(borrowed, 'unbind');
+      const unbindReplacement = vi.spyOn(replacement, 'unbind');
       borrowed.bind('change', listener);
-      const draw = (stops?: Two.Stop[]) => <Canvas><Gradient ref={ref} stops={stops}>
+      replacement.bind('change', replacementListener);
+      const draw = (stop: Two.Stop) => <Canvas><Gradient ref={ref} stops={[stop]}>
         <Stop color="blue" />
       </Gradient></Canvas>;
-      const view = render(draw([borrowed]));
-      expect(ref.current!.stops.map(s => s.color)).toEqual(['red', 'blue']);
-      view.rerender(draw([new Two.Stop(1, 'green')]));
-      expect(ref.current!.stops.map(s => s.color)).toEqual(['green', 'blue']);
-      view.rerender(draw());
-      expect(ref.current!.stops.map(s => s.color)).toEqual(['blue']);
-      view.unmount(); await settle();
+      const view = render(draw(borrowed));
+      const gradient = ref.current!;
+      expect(gradient.stops.map(s => s.color)).toEqual(['red', 'blue']);
+      expect(borrowed.parent).toBe(gradient);
+      view.rerender(draw(replacement));
+      expect(gradient.stops.map(s => s.color)).toEqual(['green', 'blue']);
+      expect(borrowed.parent).toBeUndefined();
+      expect(unbind).toHaveBeenCalledWith('change', expect.any(Function));
+
+      view.unmount();
+      await settle();
+      expect(replacement.parent).toBeUndefined();
+      expect(unbindReplacement).toHaveBeenCalledWith('change', expect.any(Function));
+      expect(gradient.stops).toHaveLength(0);
       borrowed.trigger('change');
+      replacement.trigger('change');
       expect(listener).toHaveBeenCalledOnce();
+      expect(replacementListener).toHaveBeenCalledOnce();
+    });
+
+    it('preserves imperative stops when no declarative stops are present', async () => {
+      const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
+      const stop = new Two.Stop(0, 'red');
+      const fromProp = new Two.Stop(1, 'green');
+      const draw = (units: 'objectBoundingBox' | 'userSpaceOnUse', stops?: Two.Stop[]) => <Canvas>
+        <Gradient ref={ref} units={units} stops={stops} />
+        {units === 'userSpaceOnUse' && <Gradient><Stop color="blue" /></Gradient>}
+      </Canvas>;
+      const view = render(draw('objectBoundingBox'));
+      const gradient = ref.current!;
+      gradient.stops = [stop];
+      view.rerender(draw('userSpaceOnUse'));
+      await settle();
+      expect(Array.from(gradient.stops)).toEqual([stop]);
+
+      view.rerender(draw('userSpaceOnUse', [fromProp]));
+      expect(Array.from(gradient.stops)).toEqual([fromProp]);
+      view.rerender(draw('objectBoundingBox'));
+      expect(gradient.stops).toHaveLength(0);
+      gradient.stops.push(stop);
+      view.rerender(draw('userSpaceOnUse'));
+      await settle();
+      expect(Array.from(gradient.stops)).toEqual([stop]);
     });
   });
 }
@@ -98,6 +159,42 @@ it('retains shared stops after owner unmount and disposes after last consumer re
   view.rerender(<App owner={false} use={false} />);
   await settle();
   expect(dispose).toHaveBeenCalledOnce();
+  expect(gradient.stops).toHaveLength(0);
+});
+
+it('collects a retired gradient when the last mounted shape releases it through a ref', async () => {
+  const resource = createRef<Two.LinearGradient>();
+  const group = createRef<Two.Group>();
+  const fillShape = createRef<Two.Circle>();
+  const strokeShape = createRef<Two.Rectangle>();
+  let two!: Two;
+  function Probe() { two = useTwo().two!; return null; }
+  const draw = (owner: boolean) => <Canvas type="svg" autostart={false}>
+    {owner && <LinearGradient key="gradient" ref={resource}><Stop color="red" /></LinearGradient>}
+    <Group key="group" ref={group}><Circle ref={fillShape} radius={20} /></Group>
+    <Rectangle key="stroke" ref={strokeShape} width={20} height={20} />
+    <Probe key="probe" />
+  </Canvas>;
+  const view = render(draw(true));
+  const gradient = resource.current!;
+  const dispose = vi.spyOn(gradient, 'dispose');
+  group.current!.fill = gradient;
+  strokeShape.current!.stroke = gradient;
+  two.update();
+  const definition = two.renderer.domElement.querySelector('linearGradient')!;
+  expect(definition).not.toBeNull();
+
+  view.rerender(draw(false));
+  await settle();
+  fillShape.current!.fill = 'black';
+  await settle();
+  expect(dispose).not.toHaveBeenCalled();
+  expect(definition.parentNode).not.toBeNull();
+
+  strokeShape.current!.stroke = 'black';
+  await settle();
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(definition.parentNode).toBeNull();
   expect(gradient.stops).toHaveLength(0);
 });
 

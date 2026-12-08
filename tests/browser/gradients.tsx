@@ -24,10 +24,18 @@ async function run() {
       const ref = createRef<Two.LinearGradient & Two.RadialGradient>();
       const rect = createRef<Two.Rectangle>();
       const Gradient = kind === 'linear' ? LinearGradient : RadialGradient;
-      const draw = (reverse: boolean) => <Canvas type={type} width={100} height={100} ratio={1}>
+      const colorsWithAlpha = { blue: 'rgba(0, 0, 255, 0.5)', red: 'rgba(255, 0, 0, 0.5)' };
+      const draw = (reverse: boolean, opacity?: number, translucentColor = false) => <Canvas type={type} width={100} height={100} ratio={1}>
         <Gradient ref={ref} x1={-50} x2={50} radius={50} units="userSpaceOnUse">
           {gradient => <>
-            {(reverse ? ['blue', 'red'] : ['red', 'blue']).map((color, i) => <Stop key={color} color={color} offset={i} />)}
+            {(reverse ? ['blue', 'red'] as const : ['red', 'blue'] as const).map((color, i) => (
+              <Stop
+                key={color}
+                color={translucentColor ? colorsWithAlpha[color] : color}
+                offset={i}
+                opacity={opacity}
+              />
+            ))}
             <Rectangle ref={rect} x={50} y={50} width={100} height={100} fill={gradient} stroke="none" />
           </>}
         </Gradient><Probe />
@@ -62,12 +70,26 @@ async function run() {
       } else {
         assert(element.querySelector('stop')?.getAttribute('stop-color') === 'blue', 'SVG updated stop color');
       }
+      flushSync(() => root.render(draw(true, 0.25)));
+      two.update();
+      if (type === 'svg') {
+        assert(element.querySelector('stop')?.getAttribute('stop-opacity') === '0.25', 'SVG updated stop opacity');
+      } else {
+        const pixel = sample();
+        assert(Math.abs(pixel[3] - 64) <= 2, `${type}/${kind}: quarter opacity pixel ${pixel}`);
+        flushSync(() => root.render(draw(true, 0.5, true)));
+        two.update();
+        const combined = sample();
+        assert(Math.abs(combined[3] - 64) <= 2, `${type}/${kind}: combined alpha pixel ${combined}`);
+        assert(gradient.stops[0].color === 'rgba(0, 0, 255, 0.5)', `${type}/${kind}: original stop color`);
+      }
       flushSync(() => root.unmount());
       await Promise.resolve();
       assert(gradient.stops.length === 0, `${type}/${kind}: ownership cleanup`);
+      assert(!gradient.renderer.effect, `${type}/${kind}: raster effect released`);
       assert(!element.querySelector('linearGradient, radialGradient'), `${type}/${kind}: definitions removed`);
       container.remove();
-      messages.push(`PASS ${type}/${kind}: fill binding, real rendered colors, keyed updates, cleanup`);
+      messages.push(`PASS ${type}/${kind}: fill binding, real rendered colors and opacity, keyed updates, cleanup`);
       output.textContent = messages.join('\n');
     }
   }
