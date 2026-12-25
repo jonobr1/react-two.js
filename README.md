@@ -10,18 +10,63 @@ npm install react-two.js react react-dom two.js
 ```
 
 ```jsx
+import { useRef } from 'react'
 import { Canvas, Rectangle, useFrame } from 'react-two.js'
 
 function RotatingRectangle() {
   const ref = useRef()
   useFrame((t) => ref.current.rotation = t * 0.5)
-  return <Rectangle ref={ref} radius={50} fill="#00AEFF" />
+  return <Rectangle ref={ref} x={400} y={300} width={100} height={100} fill="#00AEFF" />
 }
 
 <Canvas width={800} height={600} autostart={true}>
   <RotatingRectangle />
 </Canvas>
 ```
+
+## Using react-two.js with AI agents
+
+Paste this into your coding agent, then describe what you want:
+
+```text
+Use react-two.js to draw and animate 2D graphics in my React 19 app.
+Install it with: npm install react-two.js react react-dom two.js
+First read https://github.com/jonobr1/react-two.js/blob/main/skills/react-two.js/SKILL.md
+Only use components, hooks and props documented there or in the README.
+Set autostart on <Canvas>, animate with useFrame and refs instead of React state,
+and put only react-two.js components inside <Canvas>.
+Run the app and check that the drawing appears and moves.
+
+What I want to make:
+```
+
+A complete animation to start from (`App.tsx`):
+
+```tsx
+import { useRef } from 'react'
+import { Canvas, Circle, useFrame, type RefCircle } from 'react-two.js'
+
+function PulsingCircle() {
+  const ref = useRef<RefCircle | null>(null)
+
+  useFrame((elapsed) => {
+    if (ref.current) ref.current.scale = 1 + Math.sin(elapsed * 2) * 0.25
+  })
+
+  return <Circle ref={ref} x={200} y={150} radius={60} fill="#00AEFF" />
+}
+
+export default function App() {
+  return (
+    <Canvas width={400} height={300} autostart>
+      <PulsingCircle />
+    </Canvas>
+  )
+}
+```
+
+- **Building with react-two.js:** [agent skill](skills/react-two.js/SKILL.md), [props per component](docs/property-matrix.md), [Two.js docs](https://two.js.org/docs/)
+- **Contributing to react-two.js:** [AGENTS.md](AGENTS.md)
 
 ## Why react-two.js?
 
@@ -37,6 +82,7 @@ function RotatingRectangle() {
 Create complex 2D scenes using React components:
 
 ```jsx
+import { useRef } from 'react'
 import { Canvas, Group, Rectangle, Circle, Star, useFrame } from 'react-two.js'
 
 function Scene() {
@@ -55,7 +101,7 @@ function Scene() {
   )
 }
 
-<Canvas width={800} height={600} type="webgl">
+<Canvas width={800} height={600} type="webgl" autostart={true}>
   <Scene />
 </Canvas>
 ```
@@ -122,6 +168,10 @@ existing renderer; changing `autostart` plays or pauses the existing instance.
 options. Change the Canvas `key` to apply new values and recreate its scene.
 Changing these options without a remount warns in development.
 
+`autostart` defaults to `false`. Without it nothing is drawn, and `useFrame`
+callbacks don't run, until you call `two.play()` or `two.update()` on the
+instance from `useTwo`.
+
 ```tsx
 <Canvas key={renderer} type={renderer} width={800} height={600}>
   <Scene />
@@ -174,6 +224,7 @@ function AnimatedRectangle() {
 Use `useTwo` to access the underlying Two.js instance:
 
 ```jsx
+import { useEffect } from 'react'
 import { useTwo } from 'react-two.js'
 
 function Component() {
@@ -183,8 +234,10 @@ function Component() {
     if (!two) return;
     two.play();
     console.log('Canvas size:', width, height)
-    console.log('Two.js instance:', instance)
-  }, [two])
+    console.log('Two.js instance:', two)
+  }, [two, width, height])
+
+  return null
 }
 ```
 

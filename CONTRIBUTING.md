@@ -14,6 +14,8 @@
 
 #### **Did you write a patch that fixes a bug, add a new feature, or change an existing one?**
 
+* Read [AGENTS.md](AGENTS.md) for setup, build and test commands, source layout, and conventions. It applies to people and AI agents alike.
+
 * Open a new GitHub pull request with the patch.
 
 * Ensure the PR description clearly describes the problem and solution. Include the relevant issue number if applicable.
