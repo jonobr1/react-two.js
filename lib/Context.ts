@@ -19,10 +19,11 @@ export interface TwoParentContextValue {
   parent: Group | null;
   attachChild?: (child: Shape | Group) => void;
   detachChild?: (child: Shape | Group) => void;
-  registerChildOrder?: (child: Shape | Group) => void;
+  registerChildOrder?: (child: Shape | Group, slot?: string | null) => void;
+  syncChildOrder?: () => void;
 }
 
-export const ChildSlotContext = createContext<number | null>(null);
+export const ChildSlotContext = createContext<string | null>(null);
 
 export interface TwoSizeContextValue {
   width: number;

@@ -11,14 +11,13 @@ import Two from 'two.js';
 import type { Shape } from 'two.js/src/shape';
 import type { Group } from 'two.js/src/group';
 import {
-  ChildSlotContext,
   TwoCoreContext,
   TwoParentContext,
   TwoSizeContext,
   useTwo,
   type TwoParentContextValue,
 } from './Context';
-import { reconcileSceneOrder } from './reconciliation';
+import { childrenWithSlots, useSceneChildOrder } from './childOrder';
 import type { EventHandlers } from './Events';
 import {
   clientToWorldPoint,
@@ -154,7 +153,6 @@ export const Provider = React.forwardRef<
   const capturedShapes = useRef<Map<number, Shape | Group>>(new Map());
   const pointerDowns = useRef<Map<number, { missed: boolean; captured: boolean }>>(new Map());
   const hoverTarget = useRef<Shape | Group | null>(null);
-  const childrenOrderRef = useRef<Array<Shape | Group>>([]);
   const attachedChildrenRef = useRef<Set<Shape | Group>>(new Set());
   const constructorOptions = useRef<Record<string, unknown> | null>(null);
   const previousOptions = useRef<Record<string, unknown>>({});
@@ -175,16 +173,7 @@ export const Provider = React.forwardRef<
     parentState?.remove(child);
   }, [parentState]);
 
-  const registerChildOrder = useCallback((child: Shape | Group) => {
-    childrenOrderRef.current.push(child);
-  }, []);
-
-  useLayoutEffect(() => {
-    if (parentState && childrenOrderRef.current.length > 0) {
-      reconcileSceneOrder(parentState, childrenOrderRef.current);
-      childrenOrderRef.current = [];
-    }
-  });
+  const { registerChildOrder, syncChildOrder } = useSceneChildOrder(parentState);
 
   // Separate Two.js constructor props from DOM element props
   const { twoProps, domProps } = useMemo(() => {
@@ -318,7 +307,6 @@ export const Provider = React.forwardRef<
         rendererElement.current = null;
         hoverTarget.current = null;
         attached.clear();
-        childrenOrderRef.current = [];
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -589,8 +577,9 @@ export const Provider = React.forwardRef<
       attachChild,
       detachChild,
       registerChildOrder,
+      syncChildOrder,
     }),
-    [parentState, attachChild, detachChild, registerChildOrder],
+    [parentState, attachChild, detachChild, registerChildOrder, syncChildOrder],
   );
 
   const sizeValue = useMemo(
@@ -606,14 +595,7 @@ export const Provider = React.forwardRef<
       <TwoParentContext.Provider value={parentValue}>
         <TwoSizeContext.Provider value={sizeValue}>
           <div ref={container} style={{ display: 'none' }}>
-            {React.Children.map(props.children, (child, index) => {
-              if (!React.isValidElement(child)) return child;
-              return (
-                <ChildSlotContext.Provider value={index} key={child.key ?? index}>
-                  {child}
-                </ChildSlotContext.Provider>
-              );
-            })}
+            {childrenWithSlots(props.children)}
           </div>
         </TwoSizeContext.Provider>
       </TwoParentContext.Provider>
