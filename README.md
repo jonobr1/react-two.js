@@ -459,7 +459,7 @@ import { Canvas, LinearGradient, Stop, Rectangle, Circle } from 'react-two.js'
 
 function GradientScene() {
   return (
-    <Canvas width={800} height={600}>
+    <Canvas width={800} height={600} autostart={true}>
       <LinearGradient x1={-100} y1={0} x2={100} y2={0} units="userSpaceOnUse">
         {(gradient) => (
           <>
