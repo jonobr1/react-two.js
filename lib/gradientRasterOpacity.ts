@@ -7,9 +7,47 @@ type RasterGradientContext = Pick<
 type GradientRenderer = {
   render(this: GradientResource, context: RasterGradientContext, parent: unknown): unknown;
 };
+type RasterGradientState = {
+  _renderer: {
+    effect?: unknown;
+    onBeforeRender?: () => void;
+    type: string;
+  };
+  _flagSpread: boolean;
+  _flagStops: boolean;
+  _flagUnits: boolean;
+  _flagEndPoints?: boolean;
+  _flagCenter?: boolean;
+  _flagFocal?: boolean;
+  _flagRadius?: boolean;
+  _update: () => unknown;
+};
 
 const gradients = new WeakSet<GradientResource>();
+const linearUpdate = (Two.LinearGradient.prototype as unknown as RasterGradientState)._update;
+const radialUpdate = (Two.RadialGradient.prototype as unknown as RasterGradientState)._update;
 let installed = false;
+
+function canReuseEffect(gradient: GradientResource) {
+  const state = gradient as unknown as RasterGradientState;
+  if (
+    !state._renderer.effect ||
+    typeof state._renderer.onBeforeRender === 'function' ||
+    state._flagSpread ||
+    state._flagStops ||
+    state._flagUnits
+  ) {
+    return false;
+  }
+
+  if (state._renderer.type === 'linear-gradient') {
+    return !state._flagEndPoints && state._update === linearUpdate;
+  }
+  return !state._flagCenter &&
+    !state._flagFocal &&
+    !state._flagRadius &&
+    state._update === radialUpdate;
+}
 
 export function enableRasterStopOpacity(gradient: GradientResource) {
   gradients.add(gradient);
@@ -21,7 +59,9 @@ export function enableRasterStopOpacity(gradient: GradientResource) {
       const effect = renderer[type] as GradientRenderer;
       const render = effect.render;
       effect.render = function (context, parent) {
-        if (!gradients.has(this)) return render.call(this, context, parent);
+        if (!gradients.has(this) || canReuseEffect(this)) {
+          return render.call(this, context, parent);
+        }
 
         let restoreAddColorStop: (() => void) | undefined;
         const applyOpacity = (rasterGradient: CanvasGradient) => {

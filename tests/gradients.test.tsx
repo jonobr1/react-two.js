@@ -268,6 +268,86 @@ it.each([
   expect(effect.addColorStop).toBe(addColorStop);
 });
 
+it.each([
+  ['Canvas', 'linear-gradient', Two.CanvasRenderer.Utils, LinearGradient],
+  ['Canvas', 'radial-gradient', Two.CanvasRenderer.Utils, RadialGradient],
+  ['WebGL', 'linear-gradient', Two.WebGLRenderer.Utils, LinearGradient],
+  ['WebGL', 'radial-gradient', Two.WebGLRenderer.Utils, RadialGradient],
+] as const)('%s %s composes opacity after render callbacks dirty a cached effect', (_renderer, type, renderer, Gradient) => {
+  const gradientRef = createRef<Two.LinearGradient & Two.RadialGradient>();
+  const stopRef = createRef<Two.Stop>();
+  render(<Gradient ref={gradientRef} units="userSpaceOnUse"><Stop ref={stopRef} color="red" opacity={0.25} /></Gradient>);
+  const gradient = gradientRef.current!;
+  const stop = stopRef.current!;
+  const effects: Array<{ addColorStop: ReturnType<typeof vi.fn> }> = [];
+  const context = {
+    canvas: { getContext: vi.fn(() => ({})) },
+    createLinearGradient: () => {
+      const effect = { addColorStop: vi.fn() };
+      effects.push(effect);
+      return effect;
+    },
+    createRadialGradient: () => {
+      const effect = { addColorStop: vi.fn() };
+      effects.push(effect);
+      return effect;
+    },
+  };
+  const parent = {};
+
+  renderer[type].render.call(gradient, context, parent);
+  gradient._renderer.onBeforeRender = () => {
+    gradient._renderer.onBeforeRender = undefined;
+    stop.opacity = 0.5;
+  };
+  renderer[type].render.call(gradient, context, parent);
+
+  expect(effects).toHaveLength(2);
+  expect(effects[1].addColorStop).toHaveBeenCalledWith(
+    0,
+    'color-mix(in srgb, red 50%, transparent)'
+  );
+});
+
+it.each([
+  ['Canvas', 'linear-gradient', Two.CanvasRenderer.Utils, LinearGradient],
+  ['Canvas', 'radial-gradient', Two.CanvasRenderer.Utils, RadialGradient],
+  ['WebGL', 'linear-gradient', Two.WebGLRenderer.Utils, LinearGradient],
+  ['WebGL', 'radial-gradient', Two.WebGLRenderer.Utils, RadialGradient],
+] as const)('%s %s composes opacity after _update dirties a cached effect', (_renderer, type, renderer, Gradient) => {
+  const gradientRef = createRef<Two.LinearGradient & Two.RadialGradient>();
+  const stopRef = createRef<Two.Stop>();
+  render(<Gradient ref={gradientRef} units="userSpaceOnUse"><Stop ref={stopRef} color="red" opacity={0.25} /></Gradient>);
+  const gradient = gradientRef.current!;
+  const stop = stopRef.current!;
+  const effects: Array<{ addColorStop: ReturnType<typeof vi.fn> }> = [];
+  const context = {
+    canvas: { getContext: vi.fn(() => ({})) },
+    createLinearGradient: () => {
+      const effect = { addColorStop: vi.fn() };
+      effects.push(effect);
+      return effect;
+    },
+    createRadialGradient: () => {
+      const effect = { addColorStop: vi.fn() };
+      effects.push(effect);
+      return effect;
+    },
+  };
+  const parent = {};
+
+  renderer[type].render.call(gradient, context, parent);
+  gradient.bind('change', () => { stop.opacity = 0.5; });
+  (gradient as unknown as { _flagSpread: boolean })._flagSpread = true;
+  renderer[type].render.call(gradient, context, parent);
+
+  expect(effects).toHaveLength(2);
+  expect(effects[1].addColorStop).toHaveBeenCalledWith(
+    0,
+    'color-mix(in srgb, red 50%, transparent)'
+  );
+});
+
 it('retains shared stops after owner unmount and disposes after last consumer releases', async () => {
   let gradient!: Two.LinearGradient;
   const shape = createRef<Two.Circle>();
